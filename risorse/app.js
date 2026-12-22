@@ -12,7 +12,7 @@ const colors=['#68afff','#51dcca','#f6ba72','#ffe477','#c2a8ff','#91c6ee','#ff9e
 const names=['Catalogo','Prepara progetto','Aggiungi con barcode','Sposta o preleva','Aggiungi a mano'];
 const subtitles=['Esplora le scatole','Leggi il QR dall’iPad','Registra una confezione','Aggiorna le posizioni','Registra un pezzo sfuso'];
 const glyphs=['M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v6H3z M14 15h7v6h-7z','M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M15 14v4h6v3 M15 21h2 M20 14h1','M2 7V3h4 M18 3h4v4 M22 17v4h-4 M6 21H2v-4 M6 8v8 M9 7v10 M12 8v8 M15 7v10 M18 8v8','M3 7h17l-4-4 M21 17H4l4 4','M3 7l9-4 9 4v10l-9 4-9-4z M3 7l9 5 9-5 M12 12v9 M8 5l9 5'];
-const icon=i=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+glyphs[i]+'"/></svg>';
+const icon=i=>'<svg width="32" height="32" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+glyphs[i]+'"/></svg>';
 function home(){if(app.className==='workspace'&&!writing)sound('home');stop();incoming='';app.className='dashboard';awake();app.innerHTML='<div class="head"><h1>Il mio laboratorio</h1><button id="gear" aria-label="Impostazioni">⚙</button></div><section class="idleStation"><i>'+icon(2)+'</i><h2>Scansiona un codice</h2><p>Barcode della confezione o QR del progetto</p><nav id="shortcuts"></nav></section>';
  $('gear').onclick=settings;action('shortcuts','Catalogo',()=>catalog());action('shortcuts','Aggiungi a mano',()=>entry(''));action('shortcuts','Sposta o preleva',move);if(project||inbox.length)action('shortcuts',project?'Riprendi progetto':'Progetti in attesa',projectPage)}
 function sectionDock(){
