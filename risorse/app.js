@@ -7,18 +7,19 @@ let db={version:1,items:[]},handle,raw,writing=false,epoch=0,stream,timer,standb
 const total=i=>i.stock.reduce((a,b)=>a+b,0), positions=i=>all.filter(b=>i.stock[b]>0), describe=i=>positions(i).map(b=>box(b)+' × '+i.stock[b]).join(' · ')||'Esaurito';
 function tell(s,tone='error'){sound(tone);$('msg').hidden=false;$('msg').textContent=s;clearTimeout(notice);notice=setTimeout(()=>$('msg').hidden=true,7500)}
 function stop(){scanInput=null;epoch++;clearTimeout(timer);if(stream)stream.getTracks().forEach(t=>t.stop());stream=null}
-function page(title,body){stop();app.className='workspace';app.innerHTML='<button id="home">‹ Inventario</button><section class="panel"><h2>'+esc(title)+'</h2>'+body+'</section>';$('home').onclick=home;enrich(title);sectionDock();awake()}
+function page(title,body){stop();app.className='workspace';app.innerHTML='<button id="home">‹ Home</button><section class="panel"><h2>'+esc(title)+'</h2>'+body+'</section>';$('home').onclick=home;enrich(title);sectionDock();awake()}
 const colors=['#68afff','#51dcca','#f6ba72','#ffe477','#c2a8ff','#91c6ee','#ff9eb0','#a0d88c','#65d8ed','#efa8e2','#b5c3cc'];
 const names=['Catalogo','Prepara progetto','Aggiungi con barcode','Sposta o preleva','Aggiungi a mano'];
 const subtitles=['Esplora le scatole','Leggi il QR dall’iPad','Registra una confezione','Aggiorna le posizioni','Registra un pezzo sfuso'];
 const glyphs=['M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v6H3z M14 15h7v6h-7z','M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M15 14v4h6v3 M15 21h2 M20 14h1','M2 7V3h4 M18 3h4v4 M22 17v4h-4 M6 21H2v-4 M6 8v8 M9 7v10 M12 8v8 M15 7v10 M18 8v8','M3 7h17l-4-4 M21 17H4l4 4','M3 7l9-4 9 4v10l-9 4-9-4z M3 7l9 5 9-5 M12 12v9 M8 5l9 5'];
 const icon=i=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+glyphs[i]+'"/></svg>';
-function home(){if(app.className==='workspace'&&!writing)sound('home');stop();app.className='dashboard';awake();const fns=[()=>catalog(),projectPage,()=>scan(names[2],false,entry),move,()=>entry('')];
+function home(){if(regia&&cloudReady)return ipad();if(app.className==='workspace'&&!writing)sound('home');stop();app.className='dashboard';awake();const fns=[()=>catalog(),projectPage,()=>scan(names[2],false,entry),move,()=>entry('')];
 app.innerHTML='<div class="head"><h1>Il mio laboratorio</h1><p>'+db.items.length+' articoli <span> / </span>'+db.items.reduce((s,i)=>s+total(i),0)+' unità '+(inbox.length?' · '+inbox.length+' progetti in attesa':'')+' <button id="gear" aria-label="Impostazioni" title="Impostazioni">⚙</button></p></div><div class="desk"><section class="operations">'+[2,4,0,1,3].map(i=>'<button class="op" id="c'+i+'" style="--c:'+colors[[0,1,3,4,6][i]]+'"><i>'+icon(i)+'</i><div><b>'+names[i]+'</b><small>'+subtitles[i]+'</small></div><em>›</em></button>').join('')+'</section></div>';
 $('gear').onclick=settings;fns.forEach((f,i)=>$('c'+i).onclick=()=>handle?f():settings());}
 function sectionDock(){
  const nav=document.createElement('nav');nav.className='sectiondock';nav.setAttribute('aria-label','Sezioni inventario');
  const actions=[()=>catalog(),projectPage,()=>scan(names[2],false,entry),move,()=>entry('')];
+ const back=document.createElement('button');back.textContent='⌂ Home';back.onclick=home;nav.append(back);
  names.forEach((name,i)=>{const b=document.createElement('button');b.innerHTML=icon(i)+'<span>'+esc(name)+'</span>';b.onclick=actions[i];nav.append(b)});app.append(nav)
 }
 function validate(d){const ids=new Set(),codes=new Set();if(d.version!==1||!Array.isArray(d.items))throw Error('Formato TXT sconosciuto');for(const i of d.items){if(typeof i.id!=='string'||ids.has(i.id)||typeof i.name!=='string'||!i.name.trim()||!Array.isArray(i.stock)||i.stock.length!==11||!i.stock.every(n=>Number.isSafeInteger(n)&&n>=0)||!Array.isArray(i.codes))throw Error('Scheda articolo non valida');ids.add(i.id);for(const c of i.codes){if(typeof c!=='string'||!c||codes.has(c))throw Error('Barcode non valido');codes.add(c)}}}
