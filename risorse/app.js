@@ -6,16 +6,15 @@ const box=i=>+i===10?'Altro':'Scatola '+(+i+1)+' · '+boxes[i], opts=(ids)=>ids.
 let db={version:1,items:[]},handle,raw,writing=false,epoch=0,stream,timer,standby,notice,project=null,ctx,handleDb;
 const total=i=>i.stock.reduce((a,b)=>a+b,0), positions=i=>all.filter(b=>i.stock[b]>0), describe=i=>positions(i).map(b=>box(b)+' × '+i.stock[b]).join(' · ')||'Esaurito';
 function tell(s,tone='error'){sound(tone);$('msg').hidden=false;$('msg').textContent=s;clearTimeout(notice);notice=setTimeout(()=>$('msg').hidden=true,7500)}
-function stop(){scanInput=null;epoch++;clearTimeout(timer);if(stream)stream.getTracks().forEach(t=>t.stop());stream=null}
+function stop(){incoming='';scanInput=null;epoch++;clearTimeout(timer);if(stream)stream.getTracks().forEach(t=>t.stop());stream=null}
 function page(title,body){stop();app.className='workspace';app.innerHTML='<button id="home">‹ Home</button><section class="panel"><h2>'+esc(title)+'</h2>'+body+'</section>';$('home').onclick=home;enrich(title);sectionDock();awake()}
 const colors=['#68afff','#51dcca','#f6ba72','#ffe477','#c2a8ff','#91c6ee','#ff9eb0','#a0d88c','#65d8ed','#efa8e2','#b5c3cc'];
 const names=['Catalogo','Prepara progetto','Aggiungi con barcode','Sposta o preleva','Aggiungi a mano'];
 const subtitles=['Esplora le scatole','Leggi il QR dall’iPad','Registra una confezione','Aggiorna le posizioni','Registra un pezzo sfuso'];
 const glyphs=['M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v6H3z M14 15h7v6h-7z','M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M15 14v4h6v3 M15 21h2 M20 14h1','M2 7V3h4 M18 3h4v4 M22 17v4h-4 M6 21H2v-4 M6 8v8 M9 7v10 M12 8v8 M15 7v10 M18 8v8','M3 7h17l-4-4 M21 17H4l4 4','M3 7l9-4 9 4v10l-9 4-9-4z M3 7l9 5 9-5 M12 12v9 M8 5l9 5'];
 const icon=i=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+glyphs[i]+'"/></svg>';
-function home(){if(regia&&cloudReady)return ipad();if(app.className==='workspace'&&!writing)sound('home');stop();app.className='dashboard';awake();const fns=[()=>catalog(),projectPage,()=>scan(names[2],false,entry),move,()=>entry('')];
-app.innerHTML='<div class="head"><h1>Il mio laboratorio</h1><p>'+db.items.length+' articoli <span> / </span>'+db.items.reduce((s,i)=>s+total(i),0)+' unità '+(inbox.length?' · '+inbox.length+' progetti in attesa':'')+' <button id="gear" aria-label="Impostazioni" title="Impostazioni">⚙</button></p></div><div class="desk"><section class="operations">'+[2,4,0,1,3].map(i=>'<button class="op" id="c'+i+'" style="--c:'+colors[[0,1,3,4,6][i]]+'"><i>'+icon(i)+'</i><div><b>'+names[i]+'</b><small>'+subtitles[i]+'</small></div><em>›</em></button>').join('')+'</section></div>';
-$('gear').onclick=settings;fns.forEach((f,i)=>$('c'+i).onclick=()=>handle?f():settings());}
+function home(){if(app.className==='workspace'&&!writing)sound('home');stop();incoming='';app.className='dashboard';awake();app.innerHTML='<div class="head"><h1>Il mio laboratorio</h1><button id="gear" aria-label="Impostazioni">⚙</button></div><section class="idleStation"><i>'+icon(2)+'</i><h2>Scansiona un codice</h2><p>Barcode della confezione o QR del progetto</p><nav id="shortcuts"></nav></section>';
+ $('gear').onclick=settings;action('shortcuts','Catalogo',()=>catalog());action('shortcuts','Aggiungi a mano',()=>entry(''));action('shortcuts','Sposta o preleva',move);if(project||inbox.length)action('shortcuts',project?'Riprendi progetto':'Progetti in attesa',projectPage)}
 function sectionDock(){
  const nav=document.createElement('nav');nav.className='sectiondock';nav.setAttribute('aria-label','Sezioni inventario');
  const actions=[()=>catalog(),projectPage,()=>scan(names[2],false,entry),move,()=>entry('')];
@@ -40,11 +39,11 @@ function scan(title,qr,accept){
  function finish(value){if(scanInput!==receiver||!value.trim())return;stop();sound('scan');accept(value.trim())}
  receiver.onkeydown=e=>{if(e.key==='Enter'||e.key==='Tab'){e.preventDefault();finish(receiver.value)}};
  receiver.focus({preventScroll:true});
- action('manualTools','Inserisci codice a mano',()=>openKeys(qr?'Testo del QR':'Codice della confezione','',finish,!qr));
+
 }
 document.addEventListener('keydown',e=>{if(scanInput&&!document.querySelector('dialog[open]')&&document.activeElement!==scanInput&&e.key.length===1&&!e.ctrlKey&&!e.metaKey){scanInput.focus();}},true);
 const example='{"tipo":"progetto","nome":"Prova motori","articoli":[{"nome":"Motorino giallo","qta":2}]}';
-function projectPage(){if(project)return plan();page('Prepara progetto','<p>Leggi con lo scanner il QR mostrato sull’iPad. Il percorso indica da quale scatola prendere ogni pezzo.</p><div id="endQueue" class="row"></div><button id="read" class="primary">Leggi QR progetto</button><details><summary>Formato del QR</summary><pre>'+esc(example)+'</pre><p>Puoi usare anche il campo id del catalogo per identificare un articolo.</p></details>');$('read').onclick=()=>scan('Leggi QR progetto',true,s=>{try{receive(JSON.parse(s))}catch(e){fail(e)}});if(inbox.length)action('endQueue','Prepara '+(inbox[0].nome||'progetto iPad'),()=>receive(inbox[0],true))}
+function projectPage(){if(project)return plan();page('Prepara progetto','<p>Leggi con lo scanner il QR mostrato sull’iPad. Il percorso indica da quale scatola prendere ogni pezzo.</p><div id="endQueue" class="row"></div><button id="read" class="primary">Leggi QR progetto</button><details><summary>Formato del QR</summary><pre>'+esc(example)+'</pre><p>Puoi usare anche il campo id del catalogo per identificare un articolo.</p></details>');$('read').onclick=()=>scan('Leggi QR progetto',true,s=>{try{receive(JSON.parse(s))}catch(e){fail(e)}});if(inbox.length)action('endQueue','Prepara '+(inbox[0].nome||'progetto'),()=>receive(inbox[0],true))}
 function parseProject(s){const p=JSON.parse(s);if(p.tipo!=='progetto'||!Array.isArray(p.articoli)||!p.articoli.length||p.articoli.length>1000)throw Error();const lines=[];for(const a of p.articoli){if(!Number.isSafeInteger(a.qta)||a.qta<=0||a.qta>100000||(!a.id&&!a.nome))throw Error();const i=a.id?db.items.find(x=>x.id===a.id):db.items.find(x=>norm(x.name)===norm(a.nome)),name=i?i.name:String(a.nome||a.id),id=i?i.id:null;let l=lines.find(x=>x.id===id&&x.name===name);if(!l)lines.push(l={id,name,left:0});l.left+=a.qta}return {name:String(p.nome||'Progetto'),lines}}
 function plan(){page(project.name,'<div id="steps"></div><div class="row" id="end"></div>');for(const line of project.lines){const i=db.items.find(x=>x.id===line.id);let left=line.left;const div=document.createElement('div');div.className='line';const title=document.createElement('b');title.textContent=line.name;div.append(title);$('steps').append(div);if(!left)div.append(' · Completato');if(i)for(const b of positions(i)){const n=Math.min(left,i.stock[b]);if(!n)continue;left-=n;const r=document.createElement('p');r.textContent='Prendi '+n+' da '+box(b);div.append(r);const take=document.createElement('button');take.textContent='Conferma prelievo × '+n;take.onclick=()=>save(d=>{d.items.find(x=>x.id===i.id).stock[b]-=n},plan,'take',{...project,lines:project.lines.map(l=>l===line?{...l,left:l.left-n}:l)});div.append(take);if(i.codes.length){const check=document.createElement('button');check.textContent='Verifica barcode';check.onclick=()=>{const verify=()=>scan('Cerca '+line.name,false,c=>{if(i.codes.includes(c)){plan();tell('È questo! '+line.name,'ok')}else{verify();tell('È un altro articolo. Passa il prossimo.')}});verify()};div.append(' ',check)}}if(left){const p=document.createElement('p');p.textContent='Da comprare: '+left;div.append(p)}}action('end','Chiudi progetto',()=>operation(()=>commit({active_project:null}),home))}
 function exportQR(){const records=db.items.map(i=>JSON.stringify({id:i.id,nome:i.name,posizioni:positions(i).map(b=>[b===10?'Altro':b+1,i.stock[b]])}));const chunks=[''];for(const r of records){if(chunks[chunks.length-1].length+r.length>420)chunks.push('');chunks[chunks.length-1]+=r+'\n'}let index=0;function show(){page('Esporta catalogo QR','<p>Scansiona ogni parte con il telefono. Puoi inviare il testo letto a ChatGPT per preparare un progetto.</p><div id="qr" class="qr"></div><div class="row" id="pages"></div>');const s='Carlo.Mes · Catalogo '+(index+1)+'/'+chunks.length+'\nQR richiesto: '+example+'\nUsa id se disponibile. Posizioni: [scatola, quantità].\n'+chunks[index];const q=qrcode(0,'M');q.addData(s);q.make();$('qr').innerHTML=q.createSvgTag({cellSize:4,margin:16,scalable:true});if(index)action('pages','‹ Precedente',()=>{index--;show()});$('pages').append('Parte '+(index+1)+' di '+chunks.length);if(index+1<chunks.length)action('pages','Successiva ›',()=>{index++;show()})}show()}
@@ -66,7 +65,7 @@ function enrich(title){
  side.className='context';side.innerHTML='<h3>'+esc(heading)+'</h3>'+rows.map(r=>'<div><b>'+esc(r[0])+'</b><small>'+esc(r[1])+'</small></div>').join('');
  const wrap=document.createElement('div');wrap.className='sectiongrid';panel.before(wrap);wrap.append(panel,side);
 }
-function awake(){if(!cloudReady||regia)return;
+function awake(){if(!cloudReady)return;
  clearTimeout(standby);
  if(!$('sleep').hidden)return;
  const atHome=app.classList.contains('dashboard')&&!$('settings').open;
@@ -125,3 +124,33 @@ $('help').onclick=()=>{
  const tips=$('cameraStatus')?'Imposta il lettore USB in modalità tastiera HID con Invio finale e layout italiano come Windows. Attendi il segnale di lettura. Ogni apertura accetta un solo codice.':$('choices')?'Conferma la scatola suggerita per salvare una unità. Se è piena scegli Altro, oppure apri la scelta manuale.':$('from')?'Scegli da quale scatola prendere una unità. Puoi trasferirla oppure registrare il prelievo.':$('steps')?'Segui la posizione indicata per ogni riga. Verifica barcode controlla il pezzo. Conferma prelievo aggiorna il TXT.':$('qr')?'Scansiona tutte le parti del catalogo con il telefono e invia il testo a ChatGPT.':$('read')?'Leggi con lo scanner il QR del progetto generato con il formato indicato qui. Le quantità mancanti compaiono nella lista acquisti.':$('name')?'Scrivi il nome. Se compare un articolo identico, toccalo per riutilizzare la scheda. Continua per scegliere la scatola.':$('filter')?'Puoi cercare per nome, codice o scatola. Le posizioni mostrano quante unità sono presenti in ciascuna scatola.':$('groups')?'Tocca una scatola per espandere gli articoli. La ricerca controlla tutte le posizioni. Le scorte esaurite sono in fondo.':'Collega la cartella che contiene il TXT. Usa Aggiungi con barcode per le confezioni o Aggiungi a mano per i pezzi sfusi. Ogni conferma aggiorna il file.';
  $('gt').textContent=title;$('gb').textContent=tips;$('guide').showModal()
 };$('closeGuide').onclick=()=>$('guide').close();
+let incoming='';
+let lastKeyAt=0;
+function idleRead(value){
+ const code=value.trim();if(!code)return;
+ const cover=$('sleep');cover.hidden=true;cover.classList.remove('leaving');awake();sound('scan');
+ if(/^[{\[]/.test(code)){
+  try{
+   const payload=checkProject(JSON.parse(code));
+   if(project){
+    page('Progetto già aperto','<p id="activeName"></p><div class="row" id="resolve"></div>');
+    $('activeName').textContent=project.name;
+    action('resolve','Continua il progetto aperto',plan);
+    action('resolve','Metti in coda '+(payload.nome||'progetto'),()=>operation(()=>commit({inbox:[...inbox,payload]}),home));
+   }else receive(payload)
+  }catch(_){tell('QR progetto non valido. Controlla il contenuto e riprova.')}
+  return
+ }
+ entry(code)
+}
+document.addEventListener('keydown',e=>{
+ if(!cloudReady||writing||!app.classList.contains('dashboard')||document.querySelector('dialog[open]')||(e.ctrlKey||e.altKey)&&!e.getModifierState('AltGraph')||e.metaKey||e.isComposing)return;
+ if(e.key==='Enter'||e.key==='Tab'){
+  if(!incoming)return;
+  e.preventDefault();e.stopImmediatePropagation();const code=incoming;incoming='';idleRead(code);return
+ }
+ if(e.key.length!==1||e.repeat)return;
+ const now=performance.now();if(now-lastKeyAt>1500)incoming='';
+ lastKeyAt=now;e.preventDefault();incoming+=e.key
+},true);
+window.addEventListener('blur',()=>{incoming=''});
