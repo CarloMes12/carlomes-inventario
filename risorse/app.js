@@ -1,0 +1,126 @@
+const $=id=>document.getElementById(id), app=$('app'), fileName='Inventario_CarloMes.txt';
+const boxes=['Microcontrollori e schede','Motori e movimento','Sensori e rilevatori','LED e illuminazione','Display, audio e comunicazione','Componenti elettronici','Pulsanti, comandi e relè','Alimentazione ed energia','Connettori e prototipazione','Cavi e cablaggi','Altro'];
+const keys=['arduino esp32 esp8266 raspberry microcontrollore scheda nano mega uno','motore motorino servo servomotore stepper nema movimento cuscinetto ingranaggio puleggia ruota vite viti','sensore rilevatore infrarossi ultrasuoni dht22 pir','led striscia ws2812b lampada illuminazione','display schermo oled lcd audio buzzer microfono altoparlante bluetooth radio','transistor resistenza resistore condensatore diodo mosfet potenziometro elettronici','pulsante interruttore microswitch rele comando finecorsa','batteria alimentatore alimentazione convertitore caricatore energia','connettore breadboard morsetto prototipazione pin header','cavo cavi cavetto filo cablaggio jumper'];
+const norm=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim(), esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const box=i=>+i===10?'Altro':'Scatola '+(+i+1)+' · '+boxes[i], opts=(ids)=>ids.map(i=>'<option value="'+i+'">'+esc(box(i))+'</option>').join(''), all=boxes.map((_,i)=>i);
+let db={version:1,items:[]},handle,raw,writing=false,epoch=0,stream,timer,standby,notice,project=null,ctx,handleDb;
+const total=i=>i.stock.reduce((a,b)=>a+b,0), positions=i=>all.filter(b=>i.stock[b]>0), describe=i=>positions(i).map(b=>box(b)+' × '+i.stock[b]).join(' · ')||'Esaurito';
+function tell(s,tone='error'){sound(tone);$('msg').hidden=false;$('msg').textContent=s;clearTimeout(notice);notice=setTimeout(()=>$('msg').hidden=true,7500)}
+function stop(){scanInput=null;epoch++;clearTimeout(timer);if(stream)stream.getTracks().forEach(t=>t.stop());stream=null}
+function page(title,body){stop();app.className='workspace';app.innerHTML='<button id="home">‹ Inventario</button><section class="panel"><h2>'+esc(title)+'</h2>'+body+'</section>';$('home').onclick=home;enrich(title);sectionDock();awake()}
+const colors=['#68afff','#51dcca','#f6ba72','#ffe477','#c2a8ff','#91c6ee','#ff9eb0','#a0d88c','#65d8ed','#efa8e2','#b5c3cc'];
+const names=['Catalogo','Prepara progetto','Aggiungi con barcode','Sposta o preleva','Aggiungi a mano'];
+const subtitles=['Esplora le scatole','Leggi il QR dall’iPad','Registra una confezione','Aggiorna le posizioni','Registra un pezzo sfuso'];
+const glyphs=['M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v6H3z M14 15h7v6h-7z','M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M15 14v4h6v3 M15 21h2 M20 14h1','M2 7V3h4 M18 3h4v4 M22 17v4h-4 M6 21H2v-4 M6 8v8 M9 7v10 M12 8v8 M15 7v10 M18 8v8','M3 7h17l-4-4 M21 17H4l4 4','M3 7l9-4 9 4v10l-9 4-9-4z M3 7l9 5 9-5 M12 12v9 M8 5l9 5'];
+const icon=i=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+glyphs[i]+'"/></svg>';
+function home(){if(app.className==='workspace'&&!writing)sound('home');stop();app.className='dashboard';awake();const fns=[()=>catalog(),projectPage,()=>scan(names[2],false,entry),move,()=>entry('')];
+app.innerHTML='<div class="head"><h1>Il mio laboratorio</h1><p>'+db.items.length+' articoli <span> / </span>'+db.items.reduce((s,i)=>s+total(i),0)+' unità '+(inbox.length?' · '+inbox.length+' progetti in attesa':'')+' <button id="gear" aria-label="Impostazioni" title="Impostazioni">⚙</button></p></div><div class="desk"><section class="operations">'+[2,4,0,1,3].map(i=>'<button class="op" id="c'+i+'" style="--c:'+colors[[0,1,3,4,6][i]]+'"><i>'+icon(i)+'</i><div><b>'+names[i]+'</b><small>'+subtitles[i]+'</small></div><em>›</em></button>').join('')+'</section></div>';
+$('gear').onclick=settings;fns.forEach((f,i)=>$('c'+i).onclick=()=>handle?f():settings());}
+function sectionDock(){
+ const nav=document.createElement('nav');nav.className='sectiondock';nav.setAttribute('aria-label','Sezioni inventario');
+ const actions=[()=>catalog(),projectPage,()=>scan(names[2],false,entry),move,()=>entry('')];
+ names.forEach((name,i)=>{const b=document.createElement('button');b.innerHTML=icon(i)+'<span>'+esc(name)+'</span>';b.onclick=actions[i];nav.append(b)});app.append(nav)
+}
+function validate(d){const ids=new Set(),codes=new Set();if(d.version!==1||!Array.isArray(d.items))throw Error('Formato TXT sconosciuto');for(const i of d.items){if(typeof i.id!=='string'||ids.has(i.id)||typeof i.name!=='string'||!i.name.trim()||!Array.isArray(i.stock)||i.stock.length!==11||!i.stock.every(n=>Number.isSafeInteger(n)&&n>=0)||!Array.isArray(i.codes))throw Error('Scheda articolo non valida');ids.add(i.id);for(const c of i.codes){if(typeof c!=='string'||!c||codes.has(c))throw Error('Barcode non valido');codes.add(c)}}}
+function suggest(name,item){if(item&&positions(item).length)return positions(item)[0];const words=norm(name).split(/[^a-z0-9]+/).filter(w=>w.length>2);const scores=keys.map((k,b)=>words.reduce((s,w)=>s+(k.split(' ').includes(w)?5:0)+(db.items.some(i=>i.stock[b]&&norm(i.name).split(/\W+/).includes(w))?1:0),0));return Math.max(...scores)?scores.indexOf(Math.max(...scores)):10}
+function entry(code){const known=code&&db.items.find(i=>i.codes.includes(code));if(known)return place(known.name,known,code);page(code?'Nuovo barcode':'Aggiungi senza barcode',(code?'<p>Codice letto: '+esc(code)+'</p>':'')+'<label for="name">Nome articolo</label><input id="name" maxlength="100" placeholder="Es. Motorino giallo"><div id="matches"></div><div class="row"><button id="next" class="primary">Continua</button></div>');function results(){const n=norm($('name').value);$('matches').innerHTML='';if(!n)return;db.items.filter(i=>norm(i.name).includes(n)).slice(0,12).forEach(i=>action('matches',i.name,()=>place(i.name,i,code)))}$('name').oninput=results;$('next').onclick=()=>{const n=$('name').value.trim();if(n)place(n,db.items.find(i=>norm(i.name)===norm(n)),code);else tell('Inserisci il nome del componente')}}
+function action(parent,label,fn){const b=document.createElement('button');b.textContent=label;b.onclick=fn;$(parent).appendChild(b);return b}
+function place(name,item,code){const b=suggest(name,item);page(name,'<p>'+(item?'Posizioni attuali: '+esc(describe(item)):'Nuovo articolo')+'</p><label>Posizione suggerita</label><h2>'+esc(box(b))+'</h2><div class="row" id="choices"></div><details><summary>Scegli un’altra scatola</summary><div class="row"><select id="dest">'+opts(all)+'</select><button id="custom">Conferma posizione</button></div></details>');function add(at){save(d=>{let i=d.items.find(x=>item&&x.id===item.id);if(!i){i={id:'CM-'+(d.items.length+1),name,codes:[],stock:Array(11).fill(0)};while(d.items.some(x=>x.id===i.id))i.id+='A';d.items.push(i)}if(code&&!i.codes.includes(code))i.codes.push(code);i.stock[at]++},home)}action('choices','Conferma · +1',()=>add(b)).className='primary';if(b!==10)action('choices','Non c’è posto → Altro',()=>add(10));$('custom').onclick=()=>add(+$('dest').value)}
+function listing(mode){page(mode?'Sposta o preleva':'Controlla catalogo','<div class="row" id="tools"></div><label for="search">Cerca per nome o barcode</label><input id="search" placeholder="Cerca nel laboratorio…"><div class="row"><select id="filter"><option value="">Tutte le scatole</option>'+opts(all)+'</select></div><div id="list"></div>');if(mode)action('tools','Scansiona barcode',()=>scan('Trova articolo',false,c=>{const i=db.items.find(i=>i.codes.includes(c));if(i)edit(i);else{move();tell('Barcode sconosciuto')}}));else action('tools','Esporta catalogo QR',exportQR);function draw(){const s=norm($('search').value),f=$('filter').value,list=$('list');list.innerHTML='';db.items.filter(i=>(norm(i.name).includes(s)||i.codes.some(c=>c.includes(s)))&&(f===''||i.stock[+f])&&(!mode||total(i))).forEach(i=>{const div=document.createElement('div');div.className='line';div.innerHTML='<b>'+esc(i.name)+'</b><br><small>'+esc(describe(i))+'</small>';list.appendChild(div);if(mode){const b=document.createElement('button');b.textContent='Seleziona';b.onclick=()=>edit(i);div.append(' ',b)}});if(!list.children.length)list.textContent='Nessun articolo da mostrare.'}$('search').oninput=$('filter').onchange=draw;draw()}
+function catalog(openBox=-1){sound('category');page('Catalogo','<div class="catalogtools"><input id="search" aria-label="Cerca nel catalogo" placeholder="Cerca nome o barcode"><button id="export">Esporta catalogo QR</button></div><div id="groups"></div>');$('export').onclick=exportQR;
+function draw(){const term=norm($('search').value);$('groups').innerHTML='';for(const b of [...all,11]){const rows=db.items.filter(i=>(b===11?!total(i):i.stock[b]>0)&&(norm(i.name).includes(term)||i.codes.some(c=>c.includes(term))));if((term||b===11)&&!rows.length)continue;const group=document.createElement('details');group.style.setProperty('--c',colors[b]||'#b9cad3');group.addEventListener('click',e=>{if(e.target.closest('summary')&&!group.open)sound('category')});group.open=!!term||b===openBox;group.innerHTML='<summary><i>'+(b<10?String(b+1).padStart(2,'0'):b===10?'＋':'–')+'</i><b>'+esc(boxes[b]||'Esauriti')+'</b><small>'+rows.length+' articoli</small></summary>'+ (rows.length?rows.map(i=>'<div class="item"><span>'+esc(i.name)+'</span><strong>× '+(i.stock[b]||0)+'</strong></div>').join(''):'<p>Scatola vuota</p>');$('groups').append(group)}if(!$('groups').children.length)$('groups').textContent='Nessun articolo trovato.'}
+$('search').oninput=draw;draw()}
+function move(){listing(true)}
+function edit(i){if(!total(i)){move();return tell('Articolo esaurito')}page(i.name,'<label>Prendi da</label><select id="from">'+opts(positions(i))+'</select><label>Sposta in</label><select id="to">'+opts(all)+'</select><div class="row" id="actions"></div>');$('to').value=all.find(b=>b!==+$('from').value);function change(isMove){const a=+$('from').value,b=+$('to').value;if(isMove&&a===b)return tell('Scegli una destinazione diversa');save(d=>{const x=d.items.find(x=>x.id===i.id);x.stock[a]--;if(isMove)x.stock[b]++},move,isMove?'move':'take')}action('actions','Sposta 1',()=>change(true));action('actions','Preleva 1',()=>change(false))}
+let scanInput=null;
+function scan(title,qr,accept){
+ page(title,'<div class="scanpanel"><i>'+icon(qr?1:2)+'</i><div><b id="cameraStatus">In attesa del '+(qr?'QR progetto':'barcode')+'</b><p>'+ (qr?'Punta il lettore USB verso il QR sullo schermo.':'Punta il lettore USB sul codice della confezione.')+'</p></div></div><div id="manualTools"></div>');
+ const receiver=document.createElement('textarea');receiver.className='hid';receiver.inputMode='none';receiver.tabIndex=-1;receiver.setAttribute('aria-label','Ricezione scanner USB');app.append(receiver);scanInput=receiver;
+ function finish(value){if(scanInput!==receiver||!value.trim())return;stop();sound('scan');accept(value.trim())}
+ receiver.onkeydown=e=>{if(e.key==='Enter'||e.key==='Tab'){e.preventDefault();finish(receiver.value)}};
+ receiver.focus({preventScroll:true});
+ action('manualTools','Inserisci codice a mano',()=>openKeys(qr?'Testo del QR':'Codice della confezione','',finish,!qr));
+}
+document.addEventListener('keydown',e=>{if(scanInput&&!document.querySelector('dialog[open]')&&document.activeElement!==scanInput&&e.key.length===1&&!e.ctrlKey&&!e.metaKey){scanInput.focus();}},true);
+const example='{"tipo":"progetto","nome":"Prova motori","articoli":[{"nome":"Motorino giallo","qta":2}]}';
+function projectPage(){if(project)return plan();page('Prepara progetto','<p>Leggi con lo scanner il QR mostrato sull’iPad. Il percorso indica da quale scatola prendere ogni pezzo.</p><div id="endQueue" class="row"></div><button id="read" class="primary">Leggi QR progetto</button><details><summary>Formato del QR</summary><pre>'+esc(example)+'</pre><p>Puoi usare anche il campo id del catalogo per identificare un articolo.</p></details>');$('read').onclick=()=>scan('Leggi QR progetto',true,s=>{try{receive(JSON.parse(s))}catch(e){fail(e)}});if(inbox.length)action('endQueue','Prepara '+(inbox[0].nome||'progetto iPad'),()=>receive(inbox[0],true))}
+function parseProject(s){const p=JSON.parse(s);if(p.tipo!=='progetto'||!Array.isArray(p.articoli)||!p.articoli.length||p.articoli.length>1000)throw Error();const lines=[];for(const a of p.articoli){if(!Number.isSafeInteger(a.qta)||a.qta<=0||a.qta>100000||(!a.id&&!a.nome))throw Error();const i=a.id?db.items.find(x=>x.id===a.id):db.items.find(x=>norm(x.name)===norm(a.nome)),name=i?i.name:String(a.nome||a.id),id=i?i.id:null;let l=lines.find(x=>x.id===id&&x.name===name);if(!l)lines.push(l={id,name,left:0});l.left+=a.qta}return {name:String(p.nome||'Progetto'),lines}}
+function plan(){page(project.name,'<div id="steps"></div><div class="row" id="end"></div>');for(const line of project.lines){const i=db.items.find(x=>x.id===line.id);let left=line.left;const div=document.createElement('div');div.className='line';const title=document.createElement('b');title.textContent=line.name;div.append(title);$('steps').append(div);if(!left)div.append(' · Completato');if(i)for(const b of positions(i)){const n=Math.min(left,i.stock[b]);if(!n)continue;left-=n;const r=document.createElement('p');r.textContent='Prendi '+n+' da '+box(b);div.append(r);const take=document.createElement('button');take.textContent='Conferma prelievo × '+n;take.onclick=()=>save(d=>{d.items.find(x=>x.id===i.id).stock[b]-=n},plan,'take',{...project,lines:project.lines.map(l=>l===line?{...l,left:l.left-n}:l)});div.append(take);if(i.codes.length){const check=document.createElement('button');check.textContent='Verifica barcode';check.onclick=()=>{const verify=()=>scan('Cerca '+line.name,false,c=>{if(i.codes.includes(c)){plan();tell('È questo! '+line.name,'ok')}else{verify();tell('È un altro articolo. Passa il prossimo.')}});verify()};div.append(' ',check)}}if(left){const p=document.createElement('p');p.textContent='Da comprare: '+left;div.append(p)}}action('end','Chiudi progetto',()=>operation(()=>commit({active_project:null}),home))}
+function exportQR(){const records=db.items.map(i=>JSON.stringify({id:i.id,nome:i.name,posizioni:positions(i).map(b=>[b===10?'Altro':b+1,i.stock[b]])}));const chunks=[''];for(const r of records){if(chunks[chunks.length-1].length+r.length>420)chunks.push('');chunks[chunks.length-1]+=r+'\n'}let index=0;function show(){page('Esporta catalogo QR','<p>Scansiona ogni parte con il telefono. Puoi inviare il testo letto a ChatGPT per preparare un progetto.</p><div id="qr" class="qr"></div><div class="row" id="pages"></div>');const s='Carlo.Mes · Catalogo '+(index+1)+'/'+chunks.length+'\nQR richiesto: '+example+'\nUsa id se disponibile. Posizioni: [scatola, quantità].\n'+chunks[index];const q=qrcode(0,'M');q.addData(s);q.make();$('qr').innerHTML=q.createSvgTag({cellSize:4,margin:16,scalable:true});if(index)action('pages','‹ Precedente',()=>{index--;show()});$('pages').append('Parte '+(index+1)+' di '+chunks.length);if(index+1<chunks.length)action('pages','Successiva ›',()=>{index++;show()})}show()}
+function enrich(title){
+ const panel=app.querySelector('.panel');
+ if(!panel||$('groups'))return;
+ const side=document.createElement('aside');
+ let heading,rows;
+ if($('cameraStatus')){
+ heading='Prima della lettura';rows=[['Lettore USB','Punta lo scanner verso il codice e premi il grilletto.'],['Una lettura per volta','Dopo il bip controlla l’articolo sullo schermo.']];
+ }else if($('name')){
+ heading='Articoli già registrati';rows=db.items.slice(-4).reverse().map(i=>[i.name,describe(i)]);
+ if(!rows.length)rows=[['Primo articolo','Scrivi il nome e la sigla del componente. La posizione viene proposta al passaggio successivo.']];
+ }else if($('read')||$('steps')){
+ heading='Preparazione';rows=$('steps')&&project?project.lines.map(l=>[l.name,l.left?'Ancora da preparare: '+l.left:'Prelievo completato']).slice(0,6):[['Scansiona','Apri il QR del progetto sull’iPad.'],['Raccogli','Segui le posizioni indicate e conferma i prelievi.'],['Da acquistare','Le quantità mancanti compaiono accanto ai componenti.']];
+ }else if($('choices')||$('from')||$('list')){
+ heading='Posizioni utilizzate';rows=all.map(b=>[box(b),db.items.reduce((n,i)=>n+i.stock[b],0)]).filter(r=>r[1]).sort((a,b)=>b[1]-a[1]).slice(0,5).map(r=>[r[0],r[1]+' unità']);if(!rows.length)rows=[['Scaffale vuoto','La prima posizione comparirà dopo il salvataggio.']];
+ }else return;
+ side.className='context';side.innerHTML='<h3>'+esc(heading)+'</h3>'+rows.map(r=>'<div><b>'+esc(r[0])+'</b><small>'+esc(r[1])+'</small></div>').join('');
+ const wrap=document.createElement('div');wrap.className='sectiongrid';panel.before(wrap);wrap.append(panel,side);
+}
+function awake(){if(!cloudReady||regia)return;
+ clearTimeout(standby);
+ if(!$('sleep').hidden)return;
+ const atHome=app.classList.contains('dashboard')&&!$('settings').open;
+ standby=setTimeout(()=>{
+ if(writing)return awake();
+ document.querySelectorAll('dialog[open]').forEach(d=>d.close());
+ if(!atHome){home();return}
+ $('sleep').hidden=false;$('sleep').focus();
+ },1000*(atHome?prefs.sleep:prefs.section))
+}
+for(const ev of ['pointerdown','keydown','input','wheel','scroll'])document.addEventListener(ev,awake,{capture:true,passive:true});
+$('sleep').onclick=()=>{const el=$('sleep');if(el.classList.contains('leaving'))return;el.classList.add('leaving');setTimeout(()=>{el.hidden=true;el.classList.remove('leaving');awake()},800)};
+const prefKey='carlomes.inventario.preferenze';
+const prefs={sounds:true,volume:55,section:60,sleep:300};
+try{const p=JSON.parse(localStorage.getItem(prefKey)||'{}');
+ if(typeof p.sounds==='boolean')prefs.sounds=p.sounds;
+ if(Number.isFinite(p.volume))prefs.volume=Math.max(0,Math.min(100,p.volume));
+ if([60,120,300].includes(p.section))prefs.section=p.section;
+ if([180,300,600].includes(p.sleep))prefs.sleep=p.sleep;
+}catch(_){}
+function persist(){ $('audioStatus').textContent='Premi Salva impostazioni per sincronizzare.'}
+const melodies={scan:[988],move:[440,659,554],take:[698,523],ok:[587,880],error:[294,220],category:[660,784],home:[784,659,523]};
+function unlock(){if(!prefs.sounds)return;try{ctx=ctx||new AudioContext();if(ctx.state!=='running')ctx.resume().catch(()=>{})}catch(_){}}
+document.addEventListener('pointerdown',unlock,true);document.addEventListener('keydown',unlock,true);
+function sound(kind){if(!prefs.sounds||!ctx||ctx.state!=='running'||!prefs.volume)return;
+ melodies[kind].forEach((hz,j)=>{const start=ctx.currentTime+j*.083,o=ctx.createOscillator(),g=ctx.createGain();o.type='sine';o.frequency.value=hz;g.gain.setValueAtTime(.0001,start);g.gain.exponentialRampToValueAtTime(Math.max(.001,prefs.volume*.0015),start+.012);g.gain.exponentialRampToValueAtTime(.0001,start+.14);o.connect(g);g.connect(ctx.destination);o.start(start);o.stop(start+.15);o.onended=()=>{o.disconnect();g.disconnect()}})}
+let lastScan='';
+function settings(){stop();const d=$('settings');if(!d.open)d.showModal();$('soundOn').checked=prefs.sounds;$('vol').value=prefs.volume;$('level').textContent=prefs.volume+'%';$('idleSection').value=prefs.section;$('idleHome').value=prefs.sleep;$('archive').textContent='Supabase · '+db.items.length+' articoli';$('link').textContent='Importa archivio TXT';$('testResult').textContent=lastScan?'Ultima lettura: '+lastScan:'Nessuna prova in questa sessione.';awake()}
+function bindSettings(){
+ $('backSettings').onclick=()=>$('settings').close();$('settings').onclose=()=>{stop();awake()};
+ $('soundOn').onchange=e=>{prefs.sounds=e.target.checked;unlock();persist();sound('ok')};
+ $('vol').oninput=e=>{prefs.volume=Number(e.target.value);$('level').textContent=prefs.volume+'%';persist()};
+ $('trySound').onclick=async()=>{if(!prefs.sounds||!prefs.volume){$('audioStatus').textContent='Attiva i suoni e alza il volume per la prova.';return}unlock();try{await ctx.resume();sound('ok');$('audioStatus').textContent='Segnale inviato alle casse.'}catch(_){$('audioStatus').textContent='Audio non disponibile.'}};
+ for(const [id,key] of [['idleSection','section'],['idleHome','sleep']])$(id).onchange=e=>{prefs[key]=Number(e.target.value);persist();awake()};
+ $('tryScan').onclick=()=>{const r=$('testReader');r.hidden=false;r.value='';r.focus();$('testResult').textContent='In attesa: passa un barcode o un QR e termina con Invio.'};
+ $('testReader').onkeydown=e=>{if(e.key!=='Enter'&&e.key!=='Tab')return;e.preventDefault();const r=e.target;if(!r.value.trim())return;lastScan=r.value.trim();$('testResult').textContent='Lettura riuscita: '+lastScan;sound('scan');r.value='';r.hidden=true;$('tryScan').focus()};
+ $('link').onclick=()=>$('txtFile').click();
+}
+
+bindSettings();
+let restoreScan=null;
+function openKeys(title,value,accept,numeric=false,live=null,inline=null){
+ let text=value,upper=false,mode=numeric?'num':'abc';
+ const d=$('keyboard');if(!inline){restoreScan=scanInput;$('keytitle').textContent=title}
+ function paint(){const keys=inline||$('keys');keys.innerHTML='';if(!inline)$('keyvalue').textContent=text||' ';const rows=mode==='num'?['123','456','789','0.-']:mode==='sym'?['1234567890','{}[]":,._-','+/@!?()=;']:['qwertyuiop','asdfghjkl','zxcvbnm','àèéìòù'];
+ function button(row,label,fn){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;row.append(b)}
+ function update(next){text=next;if(live)live(text);paint()}
+ for(const chars of rows){const row=document.createElement('div');keys.append(row);for(const char of chars){const c=upper?char.toUpperCase():char;button(row,c,()=>update(text+c))}}
+ const row=document.createElement('div');keys.append(row);button(row,mode==='abc'?'123':'ABC',()=>{mode=mode==='abc'?'sym':'abc';paint()});if(mode==='abc')button(row,'⇧',()=>{upper=!upper;paint()});button(row,'Spazio',()=>update(text+' '));button(row,'⌫',()=>update(Array.from(text).slice(0,-1).join('')));if(!inline)button(row,'Fatto',()=>{d.close();accept(text)});}
+ paint();if(!inline)d.showModal()}
+$('keyboard').onclose=()=>{if(scanInput&&scanInput===restoreScan)scanInput.focus();restoreScan=null};
+function prepareFields(){app.querySelectorAll('input:not([readonly]),textarea:not(.hid):not([readonly])').forEach(el=>{if(el.closest('#auth'))return;el.readOnly=true;el.inputMode='none';const set=v=>{el.value=el.maxLength>0?v.slice(0,el.maxLength):v;el.dispatchEvent(new Event('input',{bubbles:true}))};if(el.id==='name'){const board=document.createElement('div');board.className='inlinekeys';el.after(board);openKeys('',el.value,set,false,set,board);return}const edit=()=>{openKeys(el.labels?.[0]?.textContent||el.getAttribute('aria-label')||el.placeholder||'Inserimento',el.value,set,false,set)};el.onclick=edit;el.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();edit()}}})}
+new MutationObserver(prepareFields).observe(app,{childList:true,subtree:true});prepareFields();
+$('help').onclick=()=>{
+ const title=app.querySelector('h2,h1')?.textContent||'Inventario';
+ const tips=$('cameraStatus')?'Imposta il lettore USB in modalità tastiera HID con Invio finale e layout italiano come Windows. Attendi il segnale di lettura. Ogni apertura accetta un solo codice.':$('choices')?'Conferma la scatola suggerita per salvare una unità. Se è piena scegli Altro, oppure apri la scelta manuale.':$('from')?'Scegli da quale scatola prendere una unità. Puoi trasferirla oppure registrare il prelievo.':$('steps')?'Segui la posizione indicata per ogni riga. Verifica barcode controlla il pezzo. Conferma prelievo aggiorna il TXT.':$('qr')?'Scansiona tutte le parti del catalogo con il telefono e invia il testo a ChatGPT.':$('read')?'Leggi con lo scanner il QR del progetto generato con il formato indicato qui. Le quantità mancanti compaiono nella lista acquisti.':$('name')?'Scrivi il nome. Se compare un articolo identico, toccalo per riutilizzare la scheda. Continua per scegliere la scatola.':$('filter')?'Puoi cercare per nome, codice o scatola. Le posizioni mostrano quante unità sono presenti in ciascuna scatola.':$('groups')?'Tocca una scatola per espandere gli articoli. La ricerca controlla tutte le posizioni. Le scorte esaurite sono in fondo.':'Collega la cartella che contiene il TXT. Usa Aggiungi con barcode per le confezioni o Aggiungi a mano per i pezzi sfusi. Ogni conferma aggiorna il file.';
+ $('gt').textContent=title;$('gb').textContent=tips;$('guide').showModal()
+};$('closeGuide').onclick=()=>$('guide').close();
