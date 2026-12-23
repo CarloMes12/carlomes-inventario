@@ -1,0 +1,14 @@
+#sleep,#sleep:hover,#sleep:focus{background:#000;box-shadow:none;border:0;outline:0;z-index:1000}
+#sleep b{display:none}#sleep small{color:#697e88;text-shadow:none}
+.release{display:flex;align-items:center;justify-content:flex-end;gap:12px;padding:8px 1vw;color:#a8c6d6;font-variant-numeric:tabular-nums}
+.release button{min-height:40px;padding:4px 14px;background:transparent;color:#9ce3de}
+.boxKeys{display:flex;gap:7px;flex-wrap:wrap;margin:8px 0}
+.boxKeys button,.stepper button{border-radius:14px;min-width:45px;padding:8px 12px;min-height:44px}
+.boxKeys button[aria-pressed=true],#modes button[aria-pressed=true]{color:#082e38;background:#94e6d9;border-color:#bbf6eb}
+.stepper,.lot{display:flex;align-items:center;gap:12px}.stepper output{min-width:3ch;text-align:center;font-size:1.3rem;font-weight:650}
+#summary:not(:empty){border-left:3px solid #6bdfcc;padding:10px 14px;margin:12px 0;background:#113247}
+.sectiongrid .inlinekeys{background:#0b2538;padding:clamp(6px,1vw,14px);border:1px solid #33586b;border-radius:20px;gap:6px}
+.sectiongrid .inlinekeys button{background:linear-gradient(165deg,#42667a,#254557);border:1px solid #587888;border-radius:10px;color:#effaff;min-height:clamp(35px,5.7vh,65px)}
+.inlinekeys>div:first-child button{color:#9fe0dd;font-size:.95em}
+.sectiongrid .inlinekeys .spaceKey,#keys .spaceKey{flex:6;max-width:none}
+.dashboard:has(.release){padding-bottom:54px}.release{position:fixed;right:10px;bottom:2px;background:#0d2435;border-radius:16px;z-index:2}
