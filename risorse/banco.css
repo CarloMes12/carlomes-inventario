@@ -6,3 +6,10 @@
 @media(max-width:620px){.bench{width:100%}.benchHero{grid-template-columns:1fr .45fr;padding:20px}.bench #shortcuts{grid-template-columns:1fr}.bench #shortcuts button{padding:10px 16px}.bench dl{gap:16px}}
 html,body,body *{scrollbar-width:none}html::-webkit-scrollbar,body::-webkit-scrollbar,body *::-webkit-scrollbar{display:none;width:0;height:0}
 .batchCard{padding:clamp(20px,4vw,48px);background:linear-gradient(130deg,#16465a,#11363f);border-radius:24px}.batchCard strong{font-size:clamp(40px,6vw,80px);letter-spacing:-.05em}.batchCard progress{width:min(440px,100%);height:12px;accent-color:#7eeed5}.buyLink{display:inline-block;padding:10px 15px;border-radius:14px;background:#224757;color:#b1f0ee}.workspace #steps .line{padding-block:20px}
+
+/* Riepilogo del magazzino accanto all'elenco di prelievo. */
+.sectiongrid:has(#list)>.context{align-self:start;justify-content:flex-start}
+@media(min-width:751px){.sectiongrid:has(#list)>.context{position:sticky;top:12px;max-height:calc(100vh - 112px);overflow-y:auto}.sectiongrid:has(#list)>.context h3{margin-top:0}}
+@media(max-width:750px){.sectiongrid:has(#list)>.context{grid-row:1;max-height:28vh;overflow-y:auto}}
+.workspace #list .line{display:grid;grid-template-columns:1fr auto;align-items:center;gap:4px 16px}.workspace #list .line br{display:none}.workspace #list .line small{grid-column:1}.workspace #list .line button{grid-column:2;grid-row:1/3}
+.workspace #list button,.workspace #tools button,.workspace #home{border-radius:16px;border-color:#6292a7;background:linear-gradient(145deg,#244f66,#18394d);box-shadow:inset 0 1px #ffffff18}.workspace #list button:hover,.workspace #tools button:hover,.workspace #home:hover{background:#285970}
