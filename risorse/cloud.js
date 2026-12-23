@@ -8,7 +8,19 @@ async function refresh(force=false){if(!uid||writing)return;const {data,error}=a
  if(force||data.revision>revision){applyRow(data);home()}}
 async function commit(fields){const {data,error}=await table().update({...fields,revision:revision+1}).eq('owner',uid).eq('revision',revision).select().maybeSingle();if(error)throw error;if(!data)throw Error('Modifica da un altro dispositivo. Aggiorna e riprova.');applyRow(data)}
 async function operation(task,done){if(writing)return;writing=true;app.inert=true;try{await task();done()}catch(e){fail(e);writing=false;await refresh(true).catch(fail)}finally{writing=false;app.inert=false}}
-async function save(change,done,tone='ok',nextProject=project){await operation(async()=>{const next=structuredClone(db);change(next);validate(next);await commit({inventory:next,active_project:nextProject})},()=>{done();tell('Salvato su Supabase',tone)})}
+let undoRecord=null;
+async function undoLast(){
+ const record=undoRecord;
+ if(!record||record.revision!==revision){tell('Inventario aggiornato: annullamento non disponibile.');return}
+ await operation(()=>commit(record.fields),()=>{undoRecord=null;project?plan():home();tell('Operazione annullata','ok')})
+}
+async function save(change,done,tone='ok',nextProject=project,label='Salvato su Supabase'){
+ const previous={inventory:db,active_project:project};
+ await operation(async()=>{const next=structuredClone(db);change(next);validate(next);await commit({inventory:next,active_project:nextProject})},()=>{
+  undoRecord={revision,fields:previous};done();tell(label,tone);
+  const b=document.createElement('button');b.textContent='Annulla';b.onclick=undoLast;$('msg').append(' ',b);
+ })
+}
 function login(){clearTimeout(standby);app.className='workspace';app.innerHTML='<section class="panel"><h1>Il mio laboratorio</h1><p>Accedi con lo stesso account sul Surface e sull’iPad.</p><form id="auth"><label>Email<input id="mail" type="email" required autocomplete="username"></label><label>Password<input id="pass" type="password" required autocomplete="current-password"></label><button class="primary">Accedi</button></form></section>';$('auth').onsubmit=async e=>{e.preventDefault();const {error}=await client.auth.signInWithPassword({email:$('mail').value.trim(),password:$('pass').value});if(error)fail(error);else location.reload()}}
 async function boot(){try{const {data,error}=await client.auth.getSession();if(error)throw error;uid=data.session?.user.id;if(!uid)return login();
  let result=await table().select('*').eq('owner',uid).maybeSingle();if(result.error)throw result.error;if(!result.data){const first=await table().insert({owner:uid});if(first.error&&first.error.code!=='23505')throw first.error}
@@ -24,4 +36,5 @@ $('txtFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!
  if(merged.items.some(i=>i.id===item.id))item.id=crypto.randomUUID();merged.items.push(item);added++}
  validate(merged);if(!added){tell('Tutti gli articoli sono già presenti.','ok');return}
  await operation(()=>commit({inventory:merged}),()=>{$('settings').close();home();tell('Importati '+added+' articoli · già presenti '+(imported.items.length-added),'ok')})}catch(err){$('archive').textContent=err.message;fail(err)}};
+$('undoSaved').onclick=()=>{$('settings').close();undoLast()};
 boot();
